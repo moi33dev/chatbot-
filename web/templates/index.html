@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Panel de Noticias</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; margin: 20px; background: #f7f7f7; }
+    .container { max-width: 1100px; margin: 0 auto; background: #fff; padding: 16px 18px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+    h1 { margin-top: 0; }
+    .filters { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 12px; align-items: end; }
+    label { font-size: 12px; color: #444; }
+    input, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; }
+    button { padding: 11px 14px; border: 0; border-radius: 8px; cursor: pointer; background: #1f6feb; color: #fff; font-weight: 700; }
+    .news { margin-top: 18px; display: grid; grid-template-columns: 1fr; gap: 12px; }
+    .card { border: 1px solid #eee; border-radius: 12px; padding: 14px 14px; background: #fff; }
+    .meta { font-size: 12px; color: #666; display: flex; flex-wrap: wrap; gap: 10px; }
+    .title { font-size: 16px; margin: 6px 0 8px; }
+    .summary { color: #333; font-size: 13px; line-height: 1.35; }
+    .empty { color: #666; padding: 12px; border: 1px dashed #ddd; border-radius: 12px; background: #fafafa; }
+    .small { font-size: 12px; color: #777; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Panel de Noticias</h1>
+    <p class="small">Consulta noticias por <b>categoría</b>, <b>fuente</b> y rango de <b>fecha</b>.</p>
+
+    <div class="filters">
+      <div>
+        <label for="category">Categoría</label>
+        <select id="category">
+          <option value="">Todas</option>
+        </select>
+      </div>
+      <div>
+        <label for="source">Fuente</label>
+        <select id="source">
+          <option value="">Todas</option>
+        </select>
+      </div>
+      <div>
+        <label for="from">Desde</label>
+        <input type="date" id="from" />
+      </div>
+      <div>
+        <label for="to">Hasta</label>
+        <input type="date" id="to" />
+      </div>
+
+      <div style="grid-column: 1 / -1; display:flex; justify-content:flex-end; gap:12px;">
+        <button id="btnSearch">Buscar</button>
+      </div>
+    </div>
+
+    <div id="resultMeta" class="small" style="margin-top: 12px;"></div>
+
+    <div id="news" class="news"></div>
+  </div>
+
+  <script>
+    async function loadSelect(endpoint, selectEl, labelKey) {
+      const res = await fetch(endpoint);
+      const data = await res.json();
+      const arr = data[labelKey] || [];
+      for (const item of arr) {
+        const opt = document.createElement('option');
+        opt.value = item;
+        opt.textContent = item;
+        selectEl.appendChild(opt);
+      }
+    }
+
+    function isoDateFromInput(value) {
+      if (!value) return null;
+      return value;
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '<')
+        .replaceAll('>', '>')
+        .replaceAll('"', '"')
+        .replaceAll("'", '&#039;');
+    }
+
+    async function search() {
+      const category = document.getElementById('category').value;
+      const source = document.getElementById('source').value;
+      const from = isoDateFromInput(document.getElementById('from').value);
+      const to = isoDateFromInput(document.getElementById('to').value);
+
+      const params = new URLSearchParams();
+      if (category) params.set('category', category);
+      if (source) params.set('source', source);
+      if (from) params.set('from', from);
+      if (to) params.set('to', to);
+      params.set('limit', '30');
+      params.set('offset', '0');
+
+      const res = await fetch('/api/news?' + params.toString());
+      const data = await res.json();
+
+      const newsEl = document.getElementById('news');
+      newsEl.innerHTML = '';
+
+      document.getElementById('resultMeta').textContent = `Total: ${data.total} (mostrando ${data.items.length})`;
+
+      if (!data.items || data.items.length === 0) {
+        newsEl.innerHTML = '<div class="empty">No hay noticias para los filtros seleccionados.</div>';
+        return;
+      }
+
+      for (const n of data.items) {
+        const card = document.createElement('div');
+        card.className = 'card';
+
+        const published = n.published_at ? escapeHtml(n.published_at) : '-';
+        const cat = n.category ? escapeHtml(n.category) : 'Sin categoría';
+        const src = escapeHtml(n.source);
+        const title = escapeHtml(n.title);
+        const summary = escapeHtml(n.summary || '');
+        const url = escapeHtml(n.url);
+
+        card.innerHTML = `
+          <div class="meta">
+            <span><b>Fuente:</b> ${src}</span>
+            <span><b>Categoría:</b> ${cat}</span>
+            <span><b>Fecha:</b> ${published}</span>
+          </div>
+          <div class="title"><a href="${url}" target="_blank" rel="noopener noreferrer">${title}</a></div>
+          <div class="summary">${summary}</div>
+        `;
+
+        newsEl.appendChild(card);
+      }
+    }
+
+    document.getElementById('btnSearch').addEventListener('click', search);
+
+    async function init() {
+      const categorySel = document.getElementById('category');
+      const sourceSel = document.getElementById('source');
+
+      await loadSelect('/api/categories', categorySel, 'categories');
+      const res = await fetch('/api/sources');
+      const data = await res.json();
+      const arr = data.sources || [];
+      for (const s of arr) {
+        const opt = document.createElement('option');
+        opt.value = s.name;
+        opt.textContent = s.name;
+        sourceSel.appendChild(opt);
+      }
+
+      // Búsqueda inicial
+      await search();
+    }
+
+    init().catch(err => {
+      console.error(err);
+      document.getElementById('news').innerHTML = '<div class="empty">Error cargando panel. Revisa consola.</div>';
+    });
+  </script>
+</body>
+</html>
+

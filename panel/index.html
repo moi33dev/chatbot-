@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Chatbot - Atención al Cliente</title>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; margin: 20px; background: #f7f7f7; }
+    .container { max-width: 1000px; margin: 0 auto; background: #fff; padding: 16px 18px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.05); }
+    h1 { margin-top: 0; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; }
+    .col { flex: 1; min-width: 300px; }
+    label { font-size: 12px; color: #444; display: block; margin-bottom: 6px; }
+    input, button { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; }
+    textarea { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; min-height: 90px; resize: vertical; }
+    button { border: 0; cursor: pointer; background: #1f6feb; color: #fff; font-weight: 700; }
+    .small { font-size: 12px; color: #666; }
+    .chat { border: 1px solid #eee; border-radius: 12px; padding: 12px; background: #fafafa; height: 420px; overflow: auto; }
+    .msg { margin: 10px 0; }
+    .bubble { display: inline-block; padding: 10px 12px; border-radius: 12px; max-width: 85%; line-height: 1.35; }
+    .user { text-align: right; }
+    .user .bubble { background: #1f6feb; color: #fff; }
+    .bot .bubble { background: #fff; color: #111; border: 1px solid #eee; }
+    .meta { margin-top: 6px; font-size: 11px; color: #666; }
+    .historyItem { border-top: 1px dashed #eee; padding-top: 10px; margin-top: 10px; }
+    code { font-size: 11px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Chatbot - Atención al Cliente</h1>
+    <p class="small">Clasificación por reglas + <b>spaCy</b>. Historial persistido en SQLite.</p>
+
+    <div class="row">
+      <div class="col">
+        <label for="userId">user_id (para historial)</label>
+        <input id="userId" value="default" />
+
+        <div style="height: 10px"></div>
+
+        <label for="message">Mensaje</label>
+        <textarea id="message" placeholder="Escribe tu consulta..."></textarea>
+
+        <div style="height: 10px"></div>
+        <button id="sendBtn">Enviar</button>
+
+        <div style="height: 14px"></div>
+        <div class="small" id="status">Listo.</div>
+
+        <div style="height: 12px"></div>
+        <div class="chat" id="chatLog"></div>
+      </div>
+
+      <div class="col">
+        <label>Historial (últimos)</label>
+        <input id="limit" type="number" min="1" max="200" value="30" />
+
+        <div style="height: 10px"></div>
+        <button id="refreshBtn" style="background:#444;">Actualizar historial</button>
+
+        <div style="height: 12px"></div>
+        <div id="history"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function escapeHtml(s) {
+      return String(s ?? '')
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '<')
+        .replaceAll('>', '>')
+        .replaceAll('"', '"')
+        .replaceAll("'", '&#039;');
+    }
+
+    function addChatMessage(role, text, extraMeta) {
+      const log = document.getElementById('chatLog');
+      const wrap = document.createElement('div');
+      wrap.className = 'msg ' + role;
+
+      const bubble = document.createElement('div');
+      bubble.className = 'bubble';
+      bubble.innerHTML = escapeHtml(text);
+
+      wrap.appendChild(bubble);
+
+      if (extraMeta) {
+        const meta = document.createElement('div');
+        meta.className = 'meta';
+        meta.innerHTML = extraMeta;
+        wrap.appendChild(meta);
+      }
+
+      log.appendChild(wrap);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    async function sendChat() {
+      const userId = document.getElementById('userId').value.trim() || 'default';
+      const message = document.getElementById('message').value.trim();
+      const status = document.getElementById('status');
+
+      if (!message) {
+        status.textContent = 'Escribe un mensaje.';
+        return;
+      }
+
+      addChatMessage('user', message);
+      status.textContent = 'Procesando...';
+
+      const res = await fetch('/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId, message })
+      });
+
+      if (!res.ok) {
+        status.textContent = 'Error HTTP: ' + res.status;
+        return;
+      }
+
+      const data = await res.json();
+
+      const meta = `Intent: <b>${escapeHtml(data.intent)}</b> | Conf: <b>${Number(data.confidence).toFixed(2)}</b> | Reglas: <b>${escapeHtml((data.matched_keywords || []).join(', '))}</b>`;
+      addChatMessage('bot', data.response, meta);
+
+      status.textContent = `OK (historia id: ${data.history_id})`;
+      document.getElementById('message').value = '';
+
+      await loadHistory();
+    }
+
+    async function loadHistory() {
+      const userId = document.getElementById('userId').value.trim() || 'default';
+      const limit = Number(document.getElementById('limit').value || 30);
+
+      const res = await fetch(`/history?user_id=${encodeURIComponent(userId)}&limit=${encodeURIComponent(limit)}`);
+      if (!res.ok) return;
+
+      const data = await res.json();
+      const historyEl = document.getElementById('history');
+      historyEl.innerHTML = '';
+
+      if (!data.items || data.items.length === 0) {
+        historyEl.innerHTML = '<div class="small">Sin historial.</div>';
+        return;
+      }
+
+      for (const item of data.items) {
+        const div = document.createElement('div');
+        div.className = 'historyItem';
+
+        const created = escapeHtml(item.created_at);
+        const msg = escapeHtml(item.message);
+        const intent = escapeHtml(item.intent);
+        const response = escapeHtml(item.response);
+        const rules = (item.analysis?.rules_matched || item.analysis?.matched_keywords || item.analysis?.analysis?.rules_matched || item.analysis?.matched_keywords) || [];
+
+        div.innerHTML = `
+          <div class="small"><b>${created}</b> | intent: <b>${intent}</b> </div>
+          <div style="margin-top:6px;"><b>Mensaje:</b> ${msg}</div>
+          <div style="margin-top:6px;"><b>Respuesta:</b> ${response}</div>
+          <div class="small" style="margin-top:8px;"><b>Reglas:</b> <code>${escapeHtml((rules || []).join(', '))}</code></div>
+        `;
+
+        historyEl.appendChild(div);
+      }
+    }
+
+    document.getElementById('sendBtn').addEventListener('click', sendChat);
+    document.getElementById('refreshBtn').addEventListener('click', loadHistory);
+
+    document.getElementById('message').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        sendChat();
+      }
+    });
+
+    loadHistory().catch(() => {
+      document.getElementById('history').innerHTML = '<div class="small">Error cargando historial.</div>';
+    });
+  </script>
+</body>
+</html>
+
