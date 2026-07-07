@@ -10,8 +10,15 @@ from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .chat_db import DEFAULT_CHAT_DB_PATH, add_message, init_chat_db, list_history
-from .intent_classifier import KeywordIntentClassifier
+try:
+    # Cuando se ejecuta como paquete
+    from .chat_db import DEFAULT_CHAT_DB_PATH, add_message, init_chat_db, list_history
+    from .intent_classifier import KeywordIntentClassifier
+except ImportError:
+    # Cuando se ejecuta suelto (ej: `python -m uvicorn app_fastapi:app`)
+    from chat_db import DEFAULT_CHAT_DB_PATH, add_message, init_chat_db, list_history
+    from intent_classifier import KeywordIntentClassifier
+
 
 
 BASE_DIR = Path(__file__).resolve().parent

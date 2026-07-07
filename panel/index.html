@@ -65,7 +65,11 @@
   </div>
 
   <script>
+    // Backend FastAPI (cámbialo si uvicorn corre en otro puerto)
+    const API_BASE = 'http://127.0.0.1:8000';
+
     function escapeHtml(s) {
+
       return String(s ?? '')
         .replaceAll('&', '&amp;')
         .replaceAll('<', '<')
@@ -109,16 +113,26 @@
       addChatMessage('user', message);
       status.textContent = 'Procesando...';
 
-      const res = await fetch('/chat', {
+      const res = await fetch(API_BASE + '/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user_id: userId, message })
       });
 
+
       if (!res.ok) {
-        status.textContent = 'Error HTTP: ' + res.status;
+        let errText = '';
+        try {
+          errText = (await res.text()) || '';
+        } catch (e) {
+          errText = '';
+        }
+
+        status.textContent = `Error HTTP: ${res.status}${errText ? ' - ' + errText : ''}`;
+        addChatMessage('bot', `Error al procesar el request (HTTP ${res.status}).`, `Detalles: <code>${escapeHtml(errText.slice(0, 500))}</code>`);
         return;
       }
+
 
       const data = await res.json();
 
@@ -135,8 +149,14 @@
       const userId = document.getElementById('userId').value.trim() || 'default';
       const limit = Number(document.getElementById('limit').value || 30);
 
-      const res = await fetch(`/history?user_id=${encodeURIComponent(userId)}&limit=${encodeURIComponent(limit)}`);
-      if (!res.ok) return;
+      const res = await fetch(API_BASE + `/history?user_id=${encodeURIComponent(userId)}&limit=${encodeURIComponent(limit)}`);
+
+      if (!res.ok) {
+        const status = document.getElementById('history');
+        status.innerHTML = `<div class="small">Error historial HTTP: ${res.status}</div>`;
+        return;
+      }
+
 
       const data = await res.json();
       const historyEl = document.getElementById('history');
